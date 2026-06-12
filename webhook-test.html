@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Girls vs Boys LIVE Balance Push</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="overlay-page">
+  <main class="arena" aria-label="Girls vs Boys balance push overlay">
+    <section class="team-side girls-side" aria-label="Girls team">
+      <div class="score score-girls">
+        <span class="score-team">GIRLS</span>
+        <span id="girlsWins" class="score-number">0</span>
+      </div>
+      <div class="character-wrap">
+        <div id="girlCharacter" class="character girl-character" aria-hidden="true">
+          <div class="hair hair-girl"></div>
+          <div class="head">
+            <span class="eye eye-left"></span>
+            <span class="eye eye-right"></span>
+            <span class="blush blush-left"></span>
+            <span class="blush blush-right"></span>
+            <span class="mouth"></span>
+          </div>
+          <div class="body body-girl"></div>
+          <div class="arm arm-left"></div>
+          <div class="arm arm-right"></div>
+          <div class="leg leg-left"></div>
+          <div class="leg leg-right"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="center-stage" aria-hidden="true">
+      <div class="balance-zone">
+        <div id="roundMessage" class="round-message">PUSH!</div>
+        <div class="balance-track">
+          <span class="balance-side balance-side-girls">GIRLS</span>
+          <span class="balance-line"></span>
+          <span id="balanceMarker" class="balance-marker"></span>
+          <span class="balance-side balance-side-boys">BOYS</span>
+        </div>
+      </div>
+      <div class="cloud-island">
+        <span class="cloud-puff puff-one"></span>
+        <span class="cloud-puff puff-two"></span>
+        <span class="cloud-puff puff-three"></span>
+        <span class="cloud-puff puff-four"></span>
+      </div>
+      <div id="sparkleLayer" class="sparkle-layer"></div>
+    </section>
+
+    <section class="team-side boys-side" aria-label="Boys team">
+      <div class="score score-boys">
+        <span class="score-team">BOYS</span>
+        <span id="boysWins" class="score-number">0</span>
+      </div>
+      <div class="character-wrap">
+        <div id="boyCharacter" class="character boy-character" aria-hidden="true">
+          <div class="hair hair-boy"></div>
+          <div class="head">
+            <span class="eye eye-left"></span>
+            <span class="eye eye-right"></span>
+            <span class="blush blush-left"></span>
+            <span class="blush blush-right"></span>
+            <span class="mouth"></span>
+          </div>
+          <div class="body body-boy"></div>
+          <div class="arm arm-left"></div>
+          <div class="arm arm-right"></div>
+          <div class="leg leg-left"></div>
+          <div class="leg leg-right"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>

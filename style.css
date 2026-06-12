@@ -1,0 +1,465 @@
+(function () {
+  "use strict";
+
+  const ROUND_TARGET = 3;
+  const STORAGE_KEY = "girlsVsBoysV7BalanceState";
+  const REMOTE_COMMAND_KEY = "girlsVsBoysV7LastWebhookCommand";
+  const CHANNEL_NAME = "girls-vs-boys-v7-balance";
+  const WEBHOOK_STATE_URL = "/.netlify/functions/state";
+
+  const VALUES = {
+    girlsSmall: 1 / 15,
+    boysSmall: 1 / 15,
+    girlsBig: 0.67,
+    boysBig: 0.67,
+    girlsComment: 0.02,
+    boysComment: 0.02
+  };
+
+  const defaultState = {
+    girlsProgress: 0,
+    boysProgress: 0,
+    girlsWins: 0,
+    boysWins: 0,
+    status: "Ready"
+  };
+
+  let state = loadState();
+  let roundLocked = false;
+  let channel = null;
+  let lastWebhookCommandId = loadLastWebhookCommandId();
+  let webhookSyncStarted = false;
+  let webhookSyncInFlight = false;
+  let webhookStatePostTimer = null;
+
+  const isOverlay = document.body.classList.contains("overlay-page");
+  const isController = document.body.classList.contains("controller-page");
+
+  try {
+    channel = new BroadcastChannel(CHANNEL_NAME);
+    channel.onmessage = function (event) {
+      if (!event.data || !event.data.type) return;
+      if (event.data.type === "command") runCommand(event.data.command, true);
+      if (event.data.type === "state") {
+        state = event.data.state;
+        saveState();
+        render();
+      }
+    };
+  } catch (error) {
+    channel = null;
+  }
+
+  window.addEventListener("storage", function (event) {
+    if (event.key !== STORAGE_KEY || !event.newValue) return;
+    state = safeParse(event.newValue, defaultState);
+    render();
+  });
+
+  window.addEventListener("message", function (event) {
+    const command = getCommandName(event.data);
+    if (command) runCommand(command, false);
+  });
+
+  window.addEventListener("tikfinityCommand", function (event) {
+    const command = getCommandName(event.detail);
+    if (command) runCommand(command, false);
+  });
+
+  document.addEventListener("DOMContentLoaded", function () {
+    setupController();
+    render();
+    if (shouldUseWebhookSync()) {
+      startWebhookSync();
+    } else {
+      broadcastState();
+    }
+  });
+
+  function loadState() {
+    return Object.assign({}, defaultState, safeParse(localStorage.getItem(STORAGE_KEY), defaultState));
+  }
+
+  function safeParse(value, fallback) {
+    try {
+      return value ? JSON.parse(value) : fallback;
+    } catch (error) {
+      return fallback;
+    }
+  }
+
+  function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  function commitState(skipBroadcast) {
+    saveState();
+    if (!skipBroadcast && channel) channel.postMessage({ type: "state", state: state });
+    queueWebhookStatePost();
+  }
+
+  function broadcastState() {
+    commitState(false);
+  }
+
+  function sendCommand(command) {
+    if (channel) channel.postMessage({ type: "command", command: command });
+    runCommand(command, true);
+  }
+
+  function setupController() {
+    if (!isController) return;
+
+    document.querySelectorAll("[data-command]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        sendCommand(button.dataset.command);
+      });
+    });
+  }
+
+  function runCommand(command, skipBroadcast) {
+    const commands = {
+      girlsSmallPush: girlsSmallPush,
+      girlsBigPush: girlsBigPush,
+      girlsCommentPush: girlsCommentPush,
+      boysSmallPush: boysSmallPush,
+      boysBigPush: boysBigPush,
+      boysCommentPush: boysCommentPush,
+      resetRound: resetRound,
+      resetAllScores: resetAllScores,
+      addGirlsWin: addGirlsWin,
+      addBoysWin: addBoysWin,
+      celebrateGirls: function () { celebrate("girls", false); },
+      celebrateBoys: function () { celebrate("boys", false); }
+    };
+
+    if (commands[command]) commands[command](skipBroadcast);
+  }
+
+  function getCommandName(data) {
+    if (typeof data === "string") return data;
+    if (!data || typeof data !== "object") return "";
+    return data.command || data.action || data.functionName || "";
+  }
+
+  function shouldUseWebhookSync() {
+    return window.location.protocol === "http:" || window.location.protocol === "https:";
+  }
+
+  function loadLastWebhookCommandId() {
+    const value = Number(localStorage.getItem(REMOTE_COMMAND_KEY));
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  }
+
+  function saveLastWebhookCommandId(value) {
+    lastWebhookCommandId = value;
+    localStorage.setItem(REMOTE_COMMAND_KEY, String(value));
+  }
+
+  function startWebhookSync() {
+    if (webhookSyncStarted) return;
+    webhookSyncStarted = true;
+    pollWebhookState();
+    window.setInterval(pollWebhookState, 1000);
+  }
+
+  function pollWebhookState() {
+    if (webhookSyncInFlight) return;
+    webhookSyncInFlight = true;
+
+    fetch(WEBHOOK_STATE_URL + "?since=" + encodeURIComponent(lastWebhookCommandId), {
+      cache: "no-store"
+    })
+      .then(function (response) {
+        if (!response.ok) throw new Error("State request failed");
+        return response.json();
+      })
+      .then(function (payload) {
+        if (lastWebhookCommandId === 0 && payload.latestState) {
+          state = Object.assign({}, defaultState, payload.latestState);
+          saveLastWebhookCommandId(Number(payload.latestCommandId || 0));
+          saveState();
+          render();
+          return;
+        }
+
+        if (payload.commands && payload.commands.length > 0) {
+          payload.commands.forEach(function (item) {
+            if (!item || !item.command) return;
+            runCommand(item.command, true);
+            saveLastWebhookCommandId(item.id);
+          });
+        } else if (payload.latestCommandId && payload.latestCommandId > lastWebhookCommandId) {
+          saveLastWebhookCommandId(payload.latestCommandId);
+        }
+      })
+      .catch(function () {
+        // Local file testing and non-Netlify hosts will not have these endpoints.
+      })
+      .finally(function () {
+        webhookSyncInFlight = false;
+      });
+  }
+
+  function queueWebhookStatePost() {
+    if (!shouldUseWebhookSync()) return;
+
+    window.clearTimeout(webhookStatePostTimer);
+    webhookStatePostTimer = window.setTimeout(postWebhookState, 150);
+  }
+
+  function postWebhookState() {
+    fetch(WEBHOOK_STATE_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        state: state,
+        lastCommandId: lastWebhookCommandId
+      })
+    }).catch(function () {
+      // The controller and file-based tests still work when Netlify functions are unavailable.
+    });
+  }
+
+  function pushTeam(team, amount, skipBroadcast) {
+    if (roundLocked) return;
+
+    if (team === "girls") {
+      state.girlsProgress += amount;
+      state.status = "Girls pushed!";
+      react("girls");
+    } else {
+      state.boysProgress += amount;
+      state.status = "Boys pushed!";
+      react("boys");
+    }
+
+    checkRoundWinner();
+    render();
+    commitState(skipBroadcast);
+  }
+
+  // TikFinity/TikTok gift mapping:
+  // Rose gift -> webhook team=girls&type=standard -> girlsSmallPush()
+  function girlsSmallPush(skipBroadcast) {
+    pushTeam("girls", VALUES.girlsSmall, skipBroadcast);
+  }
+
+  // TikFinity/TikTok gift mapping:
+  // Rosa gift -> webhook team=girls&type=super -> girlsBigPush()
+  function girlsBigPush(skipBroadcast) {
+    pushTeam("girls", VALUES.girlsBig, skipBroadcast);
+  }
+
+  // TikFinity/TikTok comment mapping:
+  // Comment "g" -> webhook team=girls&type=comment -> girlsCommentPush()
+  function girlsCommentPush(skipBroadcast) {
+    pushTeam("girls", VALUES.girlsComment, skipBroadcast);
+  }
+
+  // TikFinity/TikTok gift mapping:
+  // TikTok gift -> webhook team=boys&type=standard -> boysSmallPush()
+  function boysSmallPush(skipBroadcast) {
+    pushTeam("boys", VALUES.boysSmall, skipBroadcast);
+  }
+
+  // TikFinity/TikTok gift mapping:
+  // Friendship Necklace gift -> webhook team=boys&type=super -> boysBigPush()
+  function boysBigPush(skipBroadcast) {
+    pushTeam("boys", VALUES.boysBig, skipBroadcast);
+  }
+
+  // TikFinity/TikTok comment mapping:
+  // Comment "b" -> webhook team=boys&type=comment -> boysCommentPush()
+  function boysCommentPush(skipBroadcast) {
+    pushTeam("boys", VALUES.boysComment, skipBroadcast);
+  }
+
+  function checkRoundWinner() {
+    if (state.girlsProgress >= ROUND_TARGET) finishRound("girls");
+    if (state.boysProgress >= ROUND_TARGET) finishRound("boys");
+  }
+
+  function finishRound(team) {
+    if (roundLocked) return;
+
+    roundLocked = true;
+    if (team === "girls") {
+      state.girlsWins += 1;
+      state.status = "Girls won the round!";
+    } else {
+      state.boysWins += 1;
+      state.status = "Boys won the round!";
+    }
+
+    celebrate(team, true);
+    render();
+    broadcastState();
+
+    window.setTimeout(function () {
+      state.girlsProgress = 0;
+      state.boysProgress = 0;
+      state.status = "Next round started";
+      roundLocked = false;
+      clearCelebration();
+      render();
+      broadcastState();
+    }, 2600);
+  }
+
+  function resetRound(skipBroadcast) {
+    state.girlsProgress = 0;
+    state.boysProgress = 0;
+    state.status = "Round reset";
+    roundLocked = false;
+    clearCelebration();
+    render();
+    commitState(skipBroadcast);
+  }
+
+  function resetAllScores(skipBroadcast) {
+    state = Object.assign({}, defaultState, { status: "All scores reset" });
+    roundLocked = false;
+    clearCelebration();
+    render();
+    commitState(skipBroadcast);
+  }
+
+  function addGirlsWin(skipBroadcast) {
+    state.girlsWins += 1;
+    state.status = "Girls win added";
+    render();
+    commitState(skipBroadcast);
+  }
+
+  function addBoysWin(skipBroadcast) {
+    state.boysWins += 1;
+    state.status = "Boys win added";
+    render();
+    commitState(skipBroadcast);
+  }
+
+  function react(team) {
+    if (!isOverlay) return;
+
+    const character = document.getElementById(team === "girls" ? "girlCharacter" : "boyCharacter");
+    if (!character) return;
+
+    character.style.setProperty("--push-direction", team === "girls" ? "28px" : "-28px");
+    character.classList.remove("push");
+    character.offsetWidth;
+    character.classList.add("push");
+  }
+
+  function celebrate(team, autoClear) {
+    if (team === "girls") state.status = "Girls celebration!";
+    if (team === "boys") state.status = "Boys celebration!";
+
+    if (isOverlay) {
+      const winner = document.getElementById(team === "girls" ? "girlCharacter" : "boyCharacter");
+      const loser = document.getElementById(team === "girls" ? "boyCharacter" : "girlCharacter");
+      const message = document.getElementById("roundMessage");
+
+      if (winner) winner.classList.add("celebrate");
+      if (loser) loser.classList.remove("celebrate");
+      if (message) {
+        message.textContent = team === "girls" ? "GIRLS WIN!" : "BOYS WIN!";
+        message.className = "round-message " + (team === "girls" ? "win-girls" : "win-boys");
+      }
+
+      launchSparkles(team);
+    }
+
+    render();
+    broadcastState();
+
+    if (autoClear) {
+      window.setTimeout(clearCelebration, 2500);
+    }
+  }
+
+  function clearCelebration() {
+    if (!isOverlay) return;
+
+    const girl = document.getElementById("girlCharacter");
+    const boy = document.getElementById("boyCharacter");
+    const message = document.getElementById("roundMessage");
+
+    if (girl) girl.classList.remove("celebrate");
+    if (boy) boy.classList.remove("celebrate");
+    if (message) {
+      message.textContent = "PUSH!";
+      message.className = "round-message";
+    }
+  }
+
+  function launchSparkles(team) {
+    const layer = document.getElementById("sparkleLayer");
+    if (!layer) return;
+
+    const color = team === "girls" ? "#ff4fa3" : "#3d8dff";
+    const startX = team === "girls" ? 16 : 55;
+    const endX = team === "girls" ? 48 : 88;
+
+    for (let index = 0; index < 70; index += 1) {
+      const sparkle = document.createElement("span");
+      sparkle.className = "sparkle";
+      sparkle.style.left = random(startX, endX) + "vw";
+      sparkle.style.top = random(5, 36) + "vh";
+      sparkle.style.color = index % 4 === 0 ? "#ffd54d" : color;
+      sparkle.style.background = sparkle.style.color;
+      sparkle.style.animationDelay = random(0, 420) + "ms";
+      layer.appendChild(sparkle);
+      window.setTimeout(function () {
+        sparkle.remove();
+      }, 1900);
+    }
+  }
+
+  function random(min, max) {
+    return Math.round(min + Math.random() * (max - min));
+  }
+
+  function render() {
+    setText("girlsWins", state.girlsWins);
+    setText("boysWins", state.boysWins);
+    setText("debugGirlsProgress", state.girlsProgress.toFixed(2) + " / " + ROUND_TARGET.toFixed(2));
+    setText("debugBoysProgress", state.boysProgress.toFixed(2) + " / " + ROUND_TARGET.toFixed(2));
+    setText("debugGirlsWins", state.girlsWins);
+    setText("debugBoysWins", state.boysWins);
+    setText("debugStatus", state.status);
+    updateBalanceVisuals();
+  }
+
+  function updateBalanceVisuals() {
+    if (!isOverlay) return;
+
+    const arena = document.querySelector(".arena");
+    if (!arena) return;
+
+    const difference = state.girlsProgress - state.boysProgress;
+    const clamped = Math.max(-ROUND_TARGET, Math.min(ROUND_TARGET, difference));
+    const ratio = clamped / ROUND_TARGET;
+    const marker = 50 + ratio * 38;
+    const shift = ratio * 88;
+
+    arena.style.setProperty("--balance-marker", marker.toFixed(2) + "%");
+    arena.style.setProperty("--balance-shift", shift.toFixed(1) + "px");
+  }
+
+  function setText(id, value) {
+    const element = document.getElementById(id);
+    if (element) element.textContent = value;
+  }
+
+  window.girlsSmallPush = girlsSmallPush;
+  window.girlsBigPush = girlsBigPush;
+  window.girlsCommentPush = girlsCommentPush;
+  window.boysSmallPush = boysSmallPush;
+  window.boysBigPush = boysBigPush;
+  window.boysCommentPush = boysCommentPush;
+  window.resetRound = resetRound;
+  window.resetAllScores = resetAllScores;
+})();

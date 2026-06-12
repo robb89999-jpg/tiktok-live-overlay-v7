@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Girls vs Boys V7 Controller</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="controller-page">
+  <main class="controller-shell">
+    <header class="controller-header">
+      <h1>Girls vs Boys V7 Controller</h1>
+      <p>Use this page to test the overlay before connecting TikFinity webhooks.</p>
+    </header>
+
+    <section class="control-grid" aria-label="Testing controls">
+      <div class="control-panel girls-panel">
+        <h2>Girls</h2>
+        <button type="button" data-command="girlsSmallPush">Girls small push</button>
+        <button type="button" data-command="girlsBigPush">Girls big push</button>
+      </div>
+
+      <div class="control-panel boys-panel">
+        <h2>Boys</h2>
+        <button type="button" data-command="boysSmallPush">Boys small push</button>
+        <button type="button" data-command="boysBigPush">Boys big push</button>
+      </div>
+
+      <div class="control-panel system-panel">
+        <h2>Game</h2>
+        <button type="button" data-command="girlsCommentPush">Girls comment push</button>
+        <button type="button" data-command="boysCommentPush">Boys comment push</button>
+        <button type="button" data-command="resetAllScores">Reset game</button>
+      </div>
+    </section>
+
+    <section class="debug-panel" aria-label="Debug status">
+      <h2>Debug</h2>
+      <dl>
+        <div>
+          <dt>Girls hidden round progress</dt>
+          <dd id="debugGirlsProgress">0.00 / 3.00</dd>
+        </div>
+        <div>
+          <dt>Boys hidden round progress</dt>
+          <dd id="debugBoysProgress">0.00 / 3.00</dd>
+        </div>
+        <div>
+          <dt>Girls total wins</dt>
+          <dd id="debugGirlsWins">0</dd>
+        </div>
+        <div>
+          <dt>Boys total wins</dt>
+          <dd id="debugBoysWins">0</dd>
+        </div>
+        <div>
+          <dt>Current round status</dt>
+          <dd id="debugStatus">Ready</dd>
+        </div>
+      </dl>
+    </section>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>

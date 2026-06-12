@@ -1,0 +1,62 @@
+const { defaultData, json, readData, writeData } = require("./shared");
+
+exports.handler = async function (event) {
+  if (event.httpMethod === "OPTIONS") return json(200, { success: true, ok: true });
+
+  let data;
+
+  try {
+    data = await readData();
+  } catch (error) {
+    data = Object.assign({}, defaultData);
+  }
+
+  if (event.httpMethod === "POST") {
+    let payload = {};
+
+    try {
+      payload = event.body ? JSON.parse(event.body) : {};
+    } catch (error) {
+      return json(400, { success: false, ok: false, error: "POST body must be valid JSON." });
+    }
+
+    if (payload.state && typeof payload.state === "object") {
+      data.latestState = {
+        girlsProgress: Number(payload.state.girlsProgress || 0),
+        boysProgress: Number(payload.state.boysProgress || 0),
+        girlsWins: Number(payload.state.girlsWins || 0),
+        boysWins: Number(payload.state.boysWins || 0),
+        status: String(payload.state.status || "Ready"),
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    await writeData(data);
+
+    return json(200, {
+      success: true,
+      ok: true,
+      latestState: data.latestState,
+      latestCommandId: getLatestCommandId(data.commands)
+    });
+  }
+
+  const params = event.queryStringParameters || {};
+  const since = Number(params.since || 0);
+  const commands = (data.commands || []).filter(function (command) {
+    return command.id > since;
+  });
+
+  return json(200, {
+    success: true,
+    ok: true,
+    latestState: data.latestState,
+    latestCommandId: getLatestCommandId(data.commands),
+    commands
+  });
+};
+
+function getLatestCommandId(commands) {
+  if (!commands || commands.length === 0) return 0;
+  return commands[commands.length - 1].id;
+}

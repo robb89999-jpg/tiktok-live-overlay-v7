@@ -1,0 +1,9 @@
+{
+  "name": "tiktok-live-girls-vs-boys-overlay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TikTok LIVE Girls vs Boys portrait overlay with Netlify webhook support.",
+  "dependencies": {
+    "@netlify/blobs": "^9.1.0"
+  }
+}
